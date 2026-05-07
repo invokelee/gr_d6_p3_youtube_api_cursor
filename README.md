@@ -10,11 +10,19 @@ YouTube Data API v3를 사용하는 **AI 뉴스 분석·스포츠 트렌드 대�
 - **분석**: 제목·설명 기반 키워드, 사전 감성, 추출 요약 (`analysis_results`)
 - **REST API**: 영상 목록/상세, 인사이트 요약·트렌드·키워드 Top, 수집 트리거
 - **UI**: 랜딩, 대시보드(Recharts), 영상 목록, 상세(YouTube 임베드)
-- **검색 연동**: 랜딩·영상 목록은 **이미 수집된 DB 영상**만 제목·설명으로 필터합니다. YouTube에서 새 주제를 가져오려면 대시보드의 **검색**(수집) 또는 `POST /api/jobs/collect`를 사용합니다. 대시보드 집계에도 `keyword` 필터가 적용됩니다.
+- **검색 연동 (업데이트)**: 영상 목록 검색은 **YouTube 우선 조회** 후 즉시 결과를 반환하고, 동기화는 백그라운드에서 DB에 반영합니다. 이후 페이지/인사이트는 동기화된 DB 데이터를 사용합니다.
+
+## 최근 변경 사항 (2026-05)
+
+- PostgreSQL + Drizzle 기반으로 영속 저장소를 통일하고 SQLite 의존성을 제거했습니다.
+- `GET /api/videos` 키워드 1페이지 검색을 **YouTube-first + background sync**로 변경해 초기 응답 지연을 줄였습니다.
+- 검색어별 워터마크를 도입해 서로 다른 주제 검색 시 증분 수집 충돌을 줄였습니다.
+- Vercel 배포를 위해 `GET /api/cron/collect` 라우트와 `vercel.json` Cron 설정을 추가했습니다.
+- Vercel 빌드 보안 정책 대응을 위해 Next.js를 `16.2.5`로 업데이트했습니다.
 
 ## 기술 스택
 
-- Next.js 15 (App Router), TypeScript, Tailwind CSS
+- Next.js 16 (App Router), TypeScript, Tailwind CSS
 - Drizzle ORM + `pg` (PostgreSQL)
 - Recharts, node-cron(로컬 `next start` 선택), Vitest
 
@@ -83,7 +91,7 @@ npm run collect
 1. **데이터베이스**: Neon, Supabase, Vercel Postgres 등에서 PostgreSQL을 만들고 `DATABASE_URL`을 프로젝트 환경 변수에 등록합니다.
 2. **시크릿**: `YOUTUBE_API_KEY`, `COLLECT_SECRET`(수동 수집), **`CRON_SECRET`**(Vercel 대시보드에서 생성 — Cron이 보내는 Bearer와 동일해야 함)을 설정합니다. 수동 호출과 Cron을 같은 값으로 쓰려면 `COLLECT_SECRET`과 `CRON_SECRET`을 동일하게 맞추면 됩니다.
 3. **스키마**: 배포 전 로컬 또는 CI에서 `npm run db:push` 또는 `npm run db:migrate`로 프로덕션 DB에 스키마를 반영합니다.
-4. **Cron**: 루트의 `vercel.json`이 `GET /api/cron/collect`를 30분마다 호출합니다. Vercel Hobby 플랜의 Cron 제한이 있으니 필요 시 스케줄을 조정하세요.
+4. **Cron**: 루트의 `vercel.json`이 `GET /api/cron/collect`를 호출합니다. 현재 설정은 Hobby 제한에 맞춘 `0 3 * * *`(하루 1회)입니다.
 5. **node-cron**: Vercel 환경(`VERCEL=1`)에서는 `instrumentation`의 주기 수집이 시작되지 않습니다. 주기 수집은 위 Cron 경로만 사용합니다.
 
 ## 스크립트
