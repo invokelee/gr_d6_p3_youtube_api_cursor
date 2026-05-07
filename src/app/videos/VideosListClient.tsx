@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 type Row = {
-  id: number;
+  id: number | string;
   youtubeVideoId: string;
   title: string;
   channelTitle: string | null;
@@ -126,6 +126,11 @@ export function VideosListClient() {
             ⏳
           </span>
           검색 결과를 불러오는 중...
+        </p>
+      )}
+      {!loading && keyword.trim() && (
+        <p className="text-xs text-zinc-500">
+          검색 결과를 먼저 보여주고, 백그라운드에서 데이터 동기화를 계속 진행합니다.
         </p>
       )}
 
