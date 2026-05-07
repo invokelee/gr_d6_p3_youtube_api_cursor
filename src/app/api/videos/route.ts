@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listVideos } from "@/lib/api/video-queries";
+import { runCollection } from "@/lib/collector/run";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -18,13 +19,26 @@ export async function GET(request: Request) {
       ? "view_count"
       : "published_at";
   const order = searchParams.get("order") === "asc" ? "asc" : "desc";
+  const normalizedPage = Number.isFinite(page as number) ? Number(page) : 1;
+  const normalizedKeyword = keyword?.trim();
 
-  const result = listVideos({
+  // User search should primarily hit YouTube, then use DB as cached view.
+  // Trigger lightweight ingest on first page query so results appear immediately.
+  if (normalizedKeyword && normalizedPage === 1) {
+    await runCollection({
+      q: normalizedKeyword,
+      maxSearchPages: 2,
+      publishedAfterOverride: null,
+      updateWatermark: false,
+    });
+  }
+
+  const result = await listVideos({
     from,
     to,
-    keyword,
+    keyword: normalizedKeyword,
     channelId,
-    page: Number.isFinite(page as number) ? page : undefined,
+    page: normalizedPage,
     limit: Number.isFinite(limit as number) ? limit : undefined,
     sort,
     order,

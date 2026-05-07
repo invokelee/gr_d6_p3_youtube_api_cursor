@@ -134,8 +134,9 @@ export function DashboardClient() {
         setCollectMsg(msg ?? "수집 실행 실패");
         return;
       }
+      const result = j as CollectResponse;
       setCollectMsg(
-        `수집 완료: ${j.status} (신규/갱신 ${j.fetchedCount}건, job ${j.jobId})`,
+        `수집 완료: ${result.status} (신규/갱신 ${result.fetchedCount}건, job ${result.jobId})`,
       );
       await load(q);
     } catch (e) {
@@ -252,6 +253,24 @@ export function DashboardClient() {
           검색 결과를 불러오는 중...
         </p>
       )}
+
+      {!loadingInsights &&
+        summary &&
+        activeQuery.trim() &&
+        summary.totalMentions === 0 &&
+        !err && (
+          <div className="rounded-xl border border-amber-900/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-100/90">
+            <p className="font-medium text-amber-200">
+              현재 구간·검색어에 해당하는 영상이 없습니다.
+            </p>
+            <p className="mt-2 text-xs text-amber-100/70">
+              <span className="text-amber-200">필터 적용</span>은 DB에 있는 영상만
+              좁힙니다. YouTube에서 &quot;{activeQuery.trim()}&quot; 데이터를 가져오려면
+              초록색 <span className="text-amber-200">검색</span> 버튼(수집)을 누르세요.
+              검색어마다 증분 구간이 따로 관리됩니다.
+            </p>
+          </div>
+        )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">

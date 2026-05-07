@@ -52,6 +52,7 @@ export function VideosListClient() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ListResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const next = searchParams.get("q") ?? "";
@@ -62,6 +63,7 @@ export function VideosListClient() {
 
   const load = useCallback(async () => {
     setErr(null);
+    setLoading(true);
     const params = new URLSearchParams();
     params.set("page", String(page));
     params.set("limit", "12");
@@ -74,12 +76,17 @@ export function VideosListClient() {
       setData(j);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "failed");
+    } finally {
+      setLoading(false);
     }
   }, [page, keyword]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const emptyWithKeyword =
+    data !== null && data.total === 0 && keyword.trim().length > 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
@@ -105,13 +112,40 @@ export function VideosListClient() {
             setKeyword(keywordDraft.trim());
             setPage(1);
           }}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-500"
+          disabled={loading}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          검색
+          {loading ? "검색 중..." : "검색"}
         </button>
       </div>
 
       {err && <p className="text-sm text-red-400">{err}</p>}
+      {loading && (
+        <p className="flex items-center gap-2 text-sm text-zinc-400" role="status">
+          <span className="inline-block animate-spin" aria-hidden="true">
+            ⏳
+          </span>
+          검색 결과를 불러오는 중...
+        </p>
+      )}
+
+      {emptyWithKeyword && (
+        <div className="rounded-xl border border-amber-900/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-100/90">
+          <p className="font-medium text-amber-200">
+            &quot;{keyword.trim()}&quot; 검색 결과가 없습니다.
+          </p>
+          <p className="mt-2 text-xs text-amber-100/70">
+            다른 키워드로 다시 검색해 주세요. 결과는 YouTube 조회 후 임시 저장된
+            데이터 기준으로 표시됩니다.
+          </p>
+        </div>
+      )}
+
+      {data !== null && data.total === 0 && !keyword.trim() && (
+        <p className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-3 text-sm text-zinc-400">
+          검색어를 입력하면 YouTube에서 결과를 가져와 목록에 표시합니다.
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {(data?.data ?? []).map((v) => (

@@ -13,6 +13,6 @@ export async function GET(request: Request) {
       ? metricRaw
       : "mentions";
 
-  const result = insightsTrends({ from, to, keyword, metric });
+  const result = await insightsTrends({ from, to, keyword, metric });
   return NextResponse.json(result);
 }

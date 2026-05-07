@@ -6,6 +6,7 @@ const globalCron = globalThis as typeof globalThis & {
 };
 
 export function maybeStartCron(): void {
+  if (process.env.VERCEL === "1") return;
   if (process.env.ENABLE_CRON !== "1") return;
   if (globalCron.__kimhyeCronStarted) return;
   globalCron.__kimhyeCronStarted = true;

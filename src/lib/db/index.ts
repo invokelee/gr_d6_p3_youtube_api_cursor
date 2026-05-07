@@ -1,38 +1,41 @@
-import Database from "better-sqlite3";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { drizzle } from "drizzle-orm/better-sqlite3";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import * as schema from "./schema";
 
-const globalForDb = globalThis as unknown as {
-  sqlite?: Database.Database;
-  db?: ReturnType<typeof drizzle<typeof schema>>;
+const globalForPg = globalThis as unknown as {
+  pgPool?: Pool;
 };
 
-function resolveSqlitePath(): string {
-  const url = process.env.DATABASE_URL ?? "file:./data/local.db";
-  if (url.startsWith("file:")) {
-    return url.slice("file:".length);
+function requireDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL is not set. Use a PostgreSQL connection string (postgresql://...)",
+    );
+  }
+  if (!url.startsWith("postgres")) {
+    throw new Error(
+      "DATABASE_URL must be a PostgreSQL URL (postgresql:// or postgres://)",
+    );
   }
   return url;
 }
 
-function createDb() {
-  const path = resolveSqlitePath();
-  mkdirSync(dirname(path), { recursive: true });
-  const sqlite = new Database(path);
-  sqlite.pragma("journal_mode = WAL");
-  const db = drizzle(sqlite, { schema });
-  return { sqlite, db };
-}
-
-export function getDb() {
-  if (!globalForDb.db || !globalForDb.sqlite) {
-    const { sqlite, db } = createDb();
-    globalForDb.sqlite = sqlite;
-    globalForDb.db = db;
+/**
+ * Returns Drizzle ORM instance backed by `pg` Pool (PostgreSQL only).
+ * Suitable for Vercel serverless — reuse pool via global in dev HMR.
+ */
+export async function getDb() {
+  const connectionString = requireDatabaseUrl();
+  if (!globalForPg.pgPool) {
+    globalForPg.pgPool = new Pool({
+      connectionString,
+      max: Number(process.env.PG_POOL_MAX ?? 10),
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 10_000,
+    });
   }
-  return globalForDb.db;
+  return drizzle(globalForPg.pgPool, { schema });
 }
 
 export * from "./schema";

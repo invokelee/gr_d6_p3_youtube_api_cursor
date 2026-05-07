@@ -1,4 +1,4 @@
- "use client";
+"use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,10 +11,10 @@ export default function Home() {
   const goSearch = () => {
     const q = query.trim();
     if (!q) {
-      router.push("/dashboard");
+      router.push("/videos");
       return;
     }
-    router.push(`/dashboard?q=${encodeURIComponent(q)}`);
+    router.push(`/videos?q=${encodeURIComponent(q)}`);
   };
 
   return (

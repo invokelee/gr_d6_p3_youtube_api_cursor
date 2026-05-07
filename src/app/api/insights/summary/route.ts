@@ -7,6 +7,6 @@ export async function GET(request: Request) {
   const to = searchParams.get("to") ?? undefined;
   const keyword = searchParams.get("keyword") ?? undefined;
 
-  const result = insightsSummary({ from, to, keyword });
+  const result = await insightsSummary({ from, to, keyword });
   return NextResponse.json(result);
 }

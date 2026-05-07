@@ -8,14 +8,16 @@
     "start": "next start",
     "lint": "next lint",
     "db:push": "drizzle-kit push",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "collect": "tsx scripts/collect.ts",
     "test": "vitest run --config vitest.config.mjs"
   },
   "dependencies": {
-    "better-sqlite3": "^12.9.0",
     "drizzle-orm": "^0.45.2",
     "next": "15.1.0",
     "node-cron": "^4.2.1",
+    "pg": "^8.20.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.8.1"
@@ -23,9 +25,9 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@testing-library/react": "^16.3.2",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^20",
     "@types/node-cron": "^3.0.11",
+    "@types/pg": "^8.20.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^4.7.0",

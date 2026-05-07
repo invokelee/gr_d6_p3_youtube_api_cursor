@@ -6,7 +6,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const row = getVideoByIdParam(id);
+  const row = await getVideoByIdParam(id);
   if (!row) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

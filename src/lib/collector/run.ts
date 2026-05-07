@@ -14,8 +14,8 @@ import {
 import type { YouTubeVideoItem } from "@/lib/youtube/types";
 import {
   defaultPublishedAfter,
-  getWatermarkIso,
-  setWatermarkIso,
+  getWatermarkIsoForQuery,
+  setWatermarkIsoForQuery,
 } from "./state";
 
 const DEFAULT_QUERY =
@@ -37,6 +37,10 @@ export type CollectOptions = {
   q?: string;
   /** Max search.list pages per run (quota guard) */
   maxSearchPages?: number;
+  /** Force publishedAfter value. Set null to disable publishedAfter filter. */
+  publishedAfterOverride?: string | null;
+  /** Whether to persist incremental watermark for this run. */
+  updateWatermark?: boolean;
 };
 
 export type CollectResult = {
@@ -52,30 +56,33 @@ export type CollectResult = {
 export async function runCollection(
   options: CollectOptions = {},
 ): Promise<CollectResult> {
-  const db = getDb();
+  const db = await getDb();
   const startedAt = new Date().toISOString();
   const q = options.q ?? process.env.YOUTUBE_SEARCH_QUERY ?? DEFAULT_QUERY;
   const maxPages =
     options.maxSearchPages ??
     Number(process.env.MAX_SEARCH_PAGES ?? 5);
+  const updateWatermark = options.updateWatermark ?? true;
 
-  const jobInsert = db
+  const [jobInsert] = await db
     .insert(collectionJobs)
     .values({
       startedAt,
       status: "partial",
       fetchedCount: 0,
     })
-    .returning({ id: collectionJobs.id })
-    .get();
+    .returning({ id: collectionJobs.id });
 
   const jobId = jobInsert!.id;
   let fetchedCount = 0;
   let lastError: string | undefined;
 
   try {
-    const watermark = getWatermarkIso();
-    const publishedAfter = watermark ?? defaultPublishedAfter();
+    const watermark = await getWatermarkIsoForQuery(q);
+    const publishedAfter =
+      options.publishedAfterOverride === undefined
+        ? (watermark ?? defaultPublishedAfter())
+        : options.publishedAfterOverride;
 
     const videoIds = new Set<string>();
     let pageToken: string | undefined;
@@ -84,7 +91,7 @@ export async function runCollection(
     while (pages < maxPages) {
       const searchRes = await searchVideos({
         q,
-        publishedAfter,
+        publishedAfter: publishedAfter ?? undefined,
         maxResults: 50,
         pageToken,
       });
@@ -119,7 +126,8 @@ export async function runCollection(
         const likeCount = parseIntSafe(v.statistics?.likeCount);
         const commentCount = parseIntSafe(v.statistics?.commentCount);
 
-        db.insert(videos)
+        await db
+          .insert(videos)
           .values({
             youtubeVideoId: yid,
             title: snippet?.title ?? "",
@@ -148,16 +156,15 @@ export async function runCollection(
               thumbnailUrl: thumb,
               updatedAt: now,
             },
-          })
-          .run();
+          });
 
-        const vrow = db
+        const vrows = await db
           .select({ id: videos.id })
           .from(videos)
           .where(eq(videos.youtubeVideoId, yid))
-          .get();
+          .limit(1);
 
-        const videoPk = vrow?.id;
+        const videoPk = vrows[0]?.id;
         if (!videoPk) continue;
 
         fetchedCount += 1;
@@ -165,7 +172,8 @@ export async function runCollection(
         const text = `${snippet?.title ?? ""}\n${snippet?.description ?? ""}`;
         const analysis = analyzeVideoText(text);
 
-        db.insert(analysisResults)
+        await db
+          .insert(analysisResults)
           .values({
             videoId: videoPk,
             language: analysis.language,
@@ -187,37 +195,38 @@ export async function runCollection(
               topicTags: analysis.topicTags,
               analyzedAt: now,
             },
-          })
-          .run();
+          });
       }
     }
 
     const endedAt = new Date().toISOString();
-    setWatermarkIso(endedAt);
+    if (updateWatermark) {
+      await setWatermarkIsoForQuery(endedAt, q);
+    }
 
-    db.update(collectionJobs)
+    await db
+      .update(collectionJobs)
       .set({
         endedAt,
         status: "success",
         fetchedCount,
         errorMessage: null,
       })
-      .where(eq(collectionJobs.id, jobId))
-      .run();
+      .where(eq(collectionJobs.id, jobId));
 
     return { jobId, fetchedCount, status: "success" };
   } catch (e) {
     lastError = e instanceof Error ? e.message : String(e);
     const endedAt = new Date().toISOString();
-    db.update(collectionJobs)
+    await db
+      .update(collectionJobs)
       .set({
         endedAt,
         status: fetchedCount > 0 ? "partial" : "failed",
         fetchedCount,
         errorMessage: lastError,
       })
-      .where(eq(collectionJobs.id, jobId))
-      .run();
+      .where(eq(collectionJobs.id, jobId));
 
     return {
       jobId,

@@ -1,6 +1,7 @@
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gte,
@@ -22,8 +23,37 @@ export type VideoListQuery = {
   order?: "asc" | "desc";
 };
 
-export function listVideos(q: VideoListQuery) {
-  const db = getDb();
+function dayBucketExpr() {
+  return sql<string>`to_char((${videos.publishedAt})::timestamptz, 'YYYY-MM-DD')`;
+}
+
+function keywordCondition(rawKeyword?: string) {
+  const keyword = rawKeyword?.trim();
+  if (!keyword) return undefined;
+
+  const phrasePattern = `%${keyword}%`;
+  const tokens = keyword
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(
+      (t) =>
+        t.length > 0 &&
+        t.toUpperCase() !== "OR" &&
+        t.toUpperCase() !== "AND",
+    );
+
+  const tokenConditions = tokens.map((t) =>
+    or(like(videos.title, `%${t}%`), like(videos.description, `%${t}%`)),
+  );
+
+  return or(
+    or(like(videos.title, phrasePattern), like(videos.description, phrasePattern)),
+    ...tokenConditions,
+  );
+}
+
+export async function listVideos(q: VideoListQuery) {
+  const db = await getDb();
   const page = Math.max(1, q.page ?? 1);
   const limit = Math.min(100, Math.max(1, q.limit ?? 20));
   const offset = (page - 1) * limit;
@@ -38,12 +68,8 @@ export function listVideos(q: VideoListQuery) {
   if (q.channelId) {
     conditions.push(eq(videos.channelId, q.channelId));
   }
-  if (q.keyword) {
-    const pat = `%${q.keyword}%`;
-    conditions.push(
-      or(like(videos.title, pat), like(videos.description, pat)),
-    );
-  }
+  const keywordCond = keywordCondition(q.keyword);
+  if (keywordCond) conditions.push(keywordCond);
 
   const whereClause =
     conditions.length > 0 ? and(...conditions) : undefined;
@@ -52,7 +78,7 @@ export function listVideos(q: VideoListQuery) {
     q.sort === "view_count" ? videos.viewCount : videos.publishedAt;
   const ord = q.order === "asc" ? asc(sortCol) : desc(sortCol);
 
-  const rows = db
+  const rows = await db
     .select({
       id: videos.id,
       youtubeVideoId: videos.youtubeVideoId,
@@ -70,14 +96,12 @@ export function listVideos(q: VideoListQuery) {
     .where(whereClause)
     .orderBy(ord)
     .limit(limit)
-    .offset(offset)
-    .all();
+    .offset(offset);
 
-  const countRow = db
-    .select({ n: sql<number>`count(*)` })
+  const [countRow] = await db
+    .select({ n: count() })
     .from(videos)
-    .where(whereClause)
-    .get();
+    .where(whereClause);
 
   const total = Number(countRow?.n ?? 0);
 
@@ -90,33 +114,39 @@ export function listVideos(q: VideoListQuery) {
   };
 }
 
-export function getVideoByIdParam(idParam: string) {
-  const db = getDb();
+export async function getVideoByIdParam(idParam: string) {
+  const db = await getDb();
   const numeric = Number.parseInt(idParam, 10);
-  const byPk =
+  const byPkRows =
     Number.isFinite(numeric) && String(numeric) === idParam
-      ? db
+      ? await db
           .select()
           .from(videos)
           .where(eq(videos.id, numeric))
-          .get()
-      : undefined;
+          .limit(1)
+      : [];
 
-  const row =
-    byPk ??
-    db
-      .select()
-      .from(videos)
-      .where(eq(videos.youtubeVideoId, idParam))
-      .get();
+  const byPk = byPkRows[0];
+
+  const fallbackRows = byPk
+    ? []
+    : await db
+        .select()
+        .from(videos)
+        .where(eq(videos.youtubeVideoId, idParam))
+        .limit(1);
+
+  const row = byPk ?? fallbackRows[0];
 
   if (!row) return null;
 
-  const analysis = db
+  const analysisRows = await db
     .select()
     .from(analysisResults)
     .where(eq(analysisResults.videoId, row.id))
-    .get();
+    .limit(1);
+
+  const analysis = analysisRows[0];
 
   return { video: row, analysis: analysis ?? null };
 }
@@ -130,34 +160,31 @@ export type TrendsQuery = {
   metric: TrendMetric;
 };
 
-export function insightsTrends(q: TrendsQuery) {
-  const db = getDb();
+export async function insightsTrends(q: TrendsQuery) {
+  const db = await getDb();
   const from = q.from;
   const to = q.to;
 
   const conditions = [];
   if (from) conditions.push(gte(videos.publishedAt, from));
   if (to) conditions.push(lte(videos.publishedAt, to));
-  if (q.keyword) {
-    const pat = `%${q.keyword}%`;
-    conditions.push(or(like(videos.title, pat), like(videos.description, pat)));
-  }
+  const keywordCond = keywordCondition(q.keyword);
+  if (keywordCond) conditions.push(keywordCond);
   const whereClause =
     conditions.length > 0 ? and(...conditions) : undefined;
 
-  const dayExpr = sql<string>`strftime('%Y-%m-%d', ${videos.publishedAt})`;
+  const dayExpr = dayBucketExpr();
 
   if (q.metric === "mentions") {
-    const rows = db
+    const rows = await db
       .select({
         day: dayExpr,
-        value: sql<number>`count(*)`,
+        value: sql<number>`count(*)::int`,
       })
       .from(videos)
       .where(whereClause)
       .groupBy(dayExpr)
-      .orderBy(asc(dayExpr))
-      .all();
+      .orderBy(asc(dayExpr));
     return {
       metric: q.metric,
       points: rows.map((r) => ({
@@ -168,16 +195,15 @@ export function insightsTrends(q: TrendsQuery) {
   }
 
   if (q.metric === "views") {
-    const rows = db
+    const rows = await db
       .select({
         day: dayExpr,
-        value: sql<number>`coalesce(sum(${videos.viewCount}), 0)`,
+        value: sql<number>`coalesce(sum(${videos.viewCount}), 0)::bigint`,
       })
       .from(videos)
       .where(whereClause)
       .groupBy(dayExpr)
-      .orderBy(asc(dayExpr))
-      .all();
+      .orderBy(asc(dayExpr));
     return {
       metric: q.metric,
       points: rows.map((r) => ({
@@ -187,17 +213,16 @@ export function insightsTrends(q: TrendsQuery) {
     };
   }
 
-  const rows = db
+  const rows = await db
     .select({
       day: dayExpr,
-      value: sql<number>`avg(${analysisResults.sentimentScore})`,
+      value: sql<number>`avg(${analysisResults.sentimentScore})::float8`,
     })
     .from(videos)
     .innerJoin(analysisResults, eq(videos.id, analysisResults.videoId))
     .where(whereClause)
     .groupBy(dayExpr)
-    .orderBy(asc(dayExpr))
-    .all();
+    .orderBy(asc(dayExpr));
 
   return {
     metric: q.metric,
@@ -208,30 +233,27 @@ export function insightsTrends(q: TrendsQuery) {
   };
 }
 
-export function topKeywords(q: {
+export async function topKeywords(q: {
   from?: string;
   to?: string;
   keyword?: string;
   limit?: number;
 }) {
-  const db = getDb();
+  const db = await getDb();
   const conditions = [];
   if (q.from) conditions.push(gte(videos.publishedAt, q.from));
   if (q.to) conditions.push(lte(videos.publishedAt, q.to));
-  if (q.keyword) {
-    const pat = `%${q.keyword}%`;
-    conditions.push(or(like(videos.title, pat), like(videos.description, pat)));
-  }
+  const keywordCond = keywordCondition(q.keyword);
+  if (keywordCond) conditions.push(keywordCond);
   const whereClause =
     conditions.length > 0 ? and(...conditions) : undefined;
   const lim = Math.min(50, Math.max(1, q.limit ?? 10));
 
-  const rows = db
+  const rows = await db
     .select({ keywords: analysisResults.keywords })
     .from(analysisResults)
     .innerJoin(videos, eq(videos.id, analysisResults.videoId))
-    .where(whereClause)
-    .all();
+    .where(whereClause);
 
   const freq = new Map<string, number>();
   for (const r of rows) {
@@ -246,40 +268,39 @@ export function topKeywords(q: {
     .map(([keyword, count]) => ({ keyword, count }));
 }
 
-export function insightsSummary(q: { from?: string; to?: string; keyword?: string }) {
-  const db = getDb();
+export async function insightsSummary(q: {
+  from?: string;
+  to?: string;
+  keyword?: string;
+}) {
+  const db = await getDb();
   const conditions = [];
   if (q.from) conditions.push(gte(videos.publishedAt, q.from));
   if (q.to) conditions.push(lte(videos.publishedAt, q.to));
-  if (q.keyword) {
-    const pat = `%${q.keyword}%`;
-    conditions.push(or(like(videos.title, pat), like(videos.description, pat)));
-  }
+  const keywordCond = keywordCondition(q.keyword);
+  if (keywordCond) conditions.push(keywordCond);
   const whereClause =
     conditions.length > 0 ? and(...conditions) : undefined;
 
-  const mentionsRow = db
-    .select({ n: sql<number>`count(*)` })
+  const [mentionsRow] = await db
+    .select({ n: count() })
     .from(videos)
-    .where(whereClause)
-    .get();
+    .where(whereClause);
 
-  const viewsRow = db
+  const [viewsRow] = await db
     .select({
-      s: sql<number>`coalesce(sum(${videos.viewCount}), 0)`,
+      s: sql<number>`coalesce(sum(${videos.viewCount}), 0)::bigint`,
     })
     .from(videos)
-    .where(whereClause)
-    .get();
+    .where(whereClause);
 
-  const sentRow = db
+  const [sentRow] = await db
     .select({
-      a: sql<number>`avg(${analysisResults.sentimentScore})`,
+      a: sql<number>`avg(${analysisResults.sentimentScore})::float8`,
     })
     .from(videos)
     .innerJoin(analysisResults, eq(videos.id, analysisResults.videoId))
-    .where(whereClause)
-    .get();
+    .where(whereClause);
 
   return {
     totalMentions: Number(mentionsRow?.n ?? 0),

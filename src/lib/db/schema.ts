@@ -1,12 +1,14 @@
 import {
   integer,
+  jsonb,
+  pgTable,
   real,
-  sqliteTable,
+  serial,
   text,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 
-export const videos = sqliteTable("videos", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const videos = pgTable("videos", {
+  id: serial("id").primaryKey(),
   youtubeVideoId: text("youtube_video_id").notNull().unique(),
   title: text("title").notNull(),
   description: text("description"),
@@ -21,8 +23,8 @@ export const videos = sqliteTable("videos", {
   updatedAt: text("updated_at").notNull(),
 });
 
-export const collectionJobs = sqliteTable("collection_jobs", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const collectionJobs = pgTable("collection_jobs", {
+  id: serial("id").primaryKey(),
   startedAt: text("started_at").notNull(),
   endedAt: text("ended_at"),
   status: text("status", {
@@ -32,25 +34,25 @@ export const collectionJobs = sqliteTable("collection_jobs", {
   errorMessage: text("error_message"),
 });
 
-export const appSettings = sqliteTable("app_settings", {
+export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
 
-export const analysisResults = sqliteTable("analysis_results", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const analysisResults = pgTable("analysis_results", {
+  id: serial("id").primaryKey(),
   videoId: integer("video_id")
     .notNull()
     .unique()
     .references(() => videos.id, { onDelete: "cascade" }),
   language: text("language").notNull().default("ko"),
-  keywords: text("keywords", { mode: "json" }).$type<string[]>(),
+  keywords: jsonb("keywords").$type<string[] | null>(),
   sentimentLabel: text("sentiment_label", {
     enum: ["positive", "neutral", "negative"],
   }).notNull(),
   sentimentScore: real("sentiment_score").notNull(),
   summaryText: text("summary_text"),
-  topicTags: text("topic_tags", { mode: "json" }).$type<string[]>(),
+  topicTags: jsonb("topic_tags").$type<string[] | null>(),
   analyzedAt: text("analyzed_at").notNull(),
 });
 

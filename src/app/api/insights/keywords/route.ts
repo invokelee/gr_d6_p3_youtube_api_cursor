@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     ? Number(searchParams.get("limit"))
     : undefined;
 
-  const result = topKeywords({
+  const result = await topKeywords({
     from,
     to,
     keyword,
